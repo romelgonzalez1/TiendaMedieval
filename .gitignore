@@ -1,0 +1,50 @@
+# Carpetas que Unity genera (no se suben)
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Archivos de Visual Studio / VS Code generados por Unity
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Metadatos de .pdb/.mdb en Assets
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Reportes de crash y builds
+sysinfo.txt
+crashlytics-build.properties
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# Ajustes locales de Claude Code
+.claude/settings.local.json
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

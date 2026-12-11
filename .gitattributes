@@ -1,0 +1,18 @@
+# Unity guarda sus archivos con saltos de línea LF: mantenerlos así
+* text=auto eol=lf
+
+# Binarios (no se comparan como texto)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.psd binary
+*.tga binary
+*.exr binary
+*.fbx binary
+*.blend binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.ttf binary
+*.otf binary
+*.dll binary
