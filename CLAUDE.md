@@ -57,11 +57,18 @@ Gemas y libros pueden quedar fuera del primer prototipo.
 4. **Fase 4, el duende disfrazado.**
 
 **Tareas de la fase 1:**
-- [ ] Proyecto 3D (URP) y una habitación con cubos: mostrador, 2 estantes, puerta
-- [ ] Controlador en primera persona: caminar, mirar, tomar y soltar objetos
-- [ ] 3 productos como cubos de colores con costo y precio editable
-- [ ] Cliente simple (cápsula) que entra, elige, decide según el precio y sale
-- [ ] Contador de monedas y un día de 5 minutos con resumen al cerrar
+- [x] Proyecto 3D (URP) y una habitación con cubos: mostrador, 2 estantes, puerta
+- [x] Controlador en primera persona: caminar, mirar, tomar y soltar objetos
+- [x] 3 productos como cubos de colores con costo y precio editable
+- [x] Cliente simple (cápsula) que entra, elige, decide según el precio y sale
+- [x] Contador de monedas y un día de 5 minutos con resumen al cerrar
+- [ ] Prueba de juego de Romel: ¿poner precios entretiene 10 minutos? (anotar qué aburre y qué divierte)
+
+**Cómo está hecho el prototipo (fase 1):**
+- Escena: `Assets/_Project/Scenes/Tienda.unity`. Se reconstruye desde cero con `unity command script run --file AgentScripts/BuildPrototype.cs --entry BuildPrototype.All` (borra los cambios hechos a mano en la escena).
+- Código en `Assets/_Project/Scripts` (namespace `TiendaMedieval`): `ShopManager` (monedas, precios, día, fila), `Customer`, `Product`/`ProductData`/`ProductCrate`, `ShelfSurface`, `ShopDoor`, `FirstPersonController`, `PlayerInteractor`, `ShopHUD` (IMGUI de depuración; se reemplaza en la fase 2).
+- Precio por tipo de producto (no por unidad). Sacar de una caja cuesta el costo; devolver a la caja lo reembolsa.
+- Unity 6.7 exige `[AutoStaticsCleanup]` (con `partial`) o `[NoAutoStaticsCleanup]` en clases con campos `static`.
 
 ## Herramientas en esta PC (Windows 11)
 
