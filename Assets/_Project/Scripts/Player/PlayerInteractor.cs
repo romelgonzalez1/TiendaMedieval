@@ -5,7 +5,7 @@ namespace TiendaMedieval
 {
     /// <summary>
     /// Lo que el jugador mira y hace con la tecla E: tomar, colocar, soltar,
-    /// sacar de las cajas, abrir la tienda. La rueda del mouse (o Z / X) cambia precios.
+    /// sacar de las cajas, abrir o cerrar la tienda. La rueda del mouse (o Z / X) cambia precios.
     /// </summary>
     public class PlayerInteractor : MonoBehaviour
     {
@@ -14,7 +14,7 @@ namespace TiendaMedieval
         public float reach = 3f;
 
         public Product Held { get; private set; }
-        /// <summary>Producto del que se muestra la ficha (el que miras o el que llevas).</summary>
+        /// <summary>Producto del que se muestra la ficha (el que miras, el que llevas o el de la caja).</summary>
         public ProductData LookedData { get; private set; }
         public string Hint { get; private set; }
 
@@ -29,9 +29,8 @@ namespace TiendaMedieval
 
             if (shop.Phase == DayPhase.Summary)
             {
-                if (keyboard.eKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame
-                    || keyboard.numpadEnterKey.wasPressedThisFrame)
-                    shop.StartNextDay();
+                if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
+                    shop.ConfirmOrderAndStartNextDay();
                 return;
             }
 
@@ -79,10 +78,10 @@ namespace TiendaMedieval
                 var crate = hit.collider.GetComponentInParent<ProductCrate>();
                 if (crate != null && crate.data == Held.data)
                 {
-                    Hint = $"E: devolver a la caja (+{crate.data.cost} monedas)";
+                    Hint = "E: devolver a la caja";
                     if (interact)
                     {
-                        crate.ReturnProduct(shop, Held);
+                        crate.Return(Held);
                         Held = null;
                     }
                     return;
@@ -120,29 +119,39 @@ namespace TiendaMedieval
             {
                 LookedData = crate.data;
                 if (priceStep != 0) shop.ChangePrice(crate.data, priceStep);
-                Hint = $"E: sacar {crate.data.displayName} (cuesta {crate.data.cost})";
-                if (interact)
+                if (crate.stock <= 0)
                 {
-                    var bought = crate.Buy(shop, holdPoint);
-                    if (bought != null) PickUp(bought);
+                    Hint = "Caja vacía: haz un pedido por la noche";
+                    return;
                 }
+                Hint = crate.TakeHint;
+                if (interact) PickUp(crate.Take(holdPoint, shop.productsRoot));
                 return;
             }
 
             var door = hit.collider.GetComponentInParent<ShopDoor>();
             if (door != null)
             {
-                if (shop.Phase == DayPhase.Morning)
+                switch (shop.Phase)
                 {
-                    Hint = "E: abrir la tienda";
-                    if (interact) shop.OpenShop();
+                    case DayPhase.Morning:
+                        Hint = "E: abrir la tienda";
+                        if (interact) shop.OpenShop();
+                        break;
+                    case DayPhase.Open:
+                        Hint = "E: cerrar la tienda antes de tiempo";
+                        if (interact) shop.CloseEarly();
+                        break;
+                    default:
+                        Hint = "Cerrando...";
+                        break;
                 }
-                else Hint = "La tienda está abierta";
             }
         }
 
         void PickUp(Product product)
         {
+            if (product == null) return;
             Held = product;
             product.PickUp(holdPoint);
         }

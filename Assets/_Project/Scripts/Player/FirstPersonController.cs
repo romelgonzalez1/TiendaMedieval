@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 
 namespace TiendaMedieval
 {
-    /// <summary>Caminar (WASD, Shift para correr) y mirar con el mouse.</summary>
+    /// <summary>Caminar (WASD, Shift para correr) y mirar con el mouse. De noche suelta el mouse para el menú.</summary>
     [RequireComponent(typeof(CharacterController))]
     public class FirstPersonController : MonoBehaviour
     {
@@ -17,6 +17,7 @@ namespace TiendaMedieval
         CharacterController controller;
         float pitch;
         float verticalSpeed;
+        bool inMenu;
 
         void Awake() => controller = GetComponent<CharacterController>();
 
@@ -27,6 +28,21 @@ namespace TiendaMedieval
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
             if (keyboard == null || mouse == null) return;
+
+            // Resumen de la noche: el mouse queda libre para los botones del pedido.
+            var shop = ShopManager.Instance;
+            bool menuOpen = shop != null && shop.Phase == DayPhase.Summary;
+            if (menuOpen)
+            {
+                if (!inMenu) SetCursorLocked(false);
+                inMenu = true;
+                return;
+            }
+            if (inMenu)
+            {
+                inMenu = false;
+                SetCursorLocked(true);
+            }
 
             if (keyboard.escapeKey.wasPressedThisFrame) SetCursorLocked(false);
             else if (mouse.leftButton.wasPressedThisFrame) SetCursorLocked(true);

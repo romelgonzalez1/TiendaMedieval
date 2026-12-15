@@ -2,18 +2,18 @@ using UnityEngine;
 
 namespace TiendaMedieval
 {
-    /// <summary>Tabla de un estante donde se pueden colocar productos para la venta.</summary>
+    /// <summary>
+    /// Tabla de un estante donde se pueden colocar productos para la venta.
+    /// El frente (donde se paran los clientes) es el eje Z azul del objeto.
+    /// </summary>
     [RequireComponent(typeof(Collider))]
     public class ShelfSurface : MonoBehaviour
     {
-        [Tooltip("Dirección (en el mundo) hacia el pasillo, donde se paran los clientes.")]
-        public Vector3 customerSide = Vector3.forward;
-
         Vector3 Side
         {
             get
             {
-                var n = customerSide;
+                var n = transform.forward;
                 n.y = 0f;
                 return n.sqrMagnitude > 0f ? n.normalized : Vector3.forward;
             }

@@ -10,6 +10,8 @@ namespace TiendaMedieval
     public partial class Product : MonoBehaviour
     {
         public ProductData data;
+        [Tooltip("Malla visible del producto (hijo \"Modelo\"). Las cajas la copian como muestra.")]
+        public MeshRenderer model;
 
         static readonly List<Product> all = new List<Product>();
         public static IReadOnlyList<Product> All => all;
@@ -17,6 +19,8 @@ namespace TiendaMedieval
         public ShelfSurface Shelf { get; private set; }
         public bool IsHeld { get; private set; }
         public Customer ReservedBy { get; private set; }
+        /// <summary>Un cliente ya lo lleva al mostrador: ya no cuenta como mercancía.</summary>
+        public bool IsTaken { get; private set; }
 
         /// <summary>Está en un estante, nadie lo tiene en la mano y ningún cliente lo apartó.</summary>
         public bool IsForSale => Shelf != null && !IsHeld && ReservedBy == null;
@@ -24,16 +28,10 @@ namespace TiendaMedieval
         Rigidbody body;
         Collider col;
 
-        public static Product Create(ProductData data, Vector3 position, Quaternion rotation)
+        public static Product Create(ProductData data, Vector3 position, Quaternion rotation, Transform parent)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = data.displayName;
-            go.transform.SetPositionAndRotation(position, rotation);
-            go.transform.localScale = data.size;
-            if (data.material != null) go.GetComponent<Renderer>().sharedMaterial = data.material;
-            go.AddComponent<Rigidbody>();
-            var product = go.AddComponent<Product>();
-            product.data = data;
+            var product = Instantiate(data.prefab, position, rotation, parent);
+            product.name = data.displayName;
             return product;
         }
 
@@ -102,6 +100,7 @@ namespace TiendaMedieval
         /// <summary>El cliente lo toma del estante para llevarlo al mostrador.</summary>
         public void TakeByCustomer()
         {
+            IsTaken = true;
             Shelf = null;
             body.isKinematic = true;
             col.enabled = false;
@@ -110,7 +109,8 @@ namespace TiendaMedieval
         void Release()
         {
             IsHeld = false;
-            transform.SetParent(null, true);
+            var shop = ShopManager.Instance;
+            transform.SetParent(shop != null ? shop.productsRoot : null, true);
             col.enabled = true;
         }
     }

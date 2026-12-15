@@ -1,50 +1,28 @@
 using System.Collections.Generic;
-using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace TiendaMedieval
 {
     public enum CustomerMood { None, Happy, Doubt, Angry, WalkedAway, NoStock }
 
-    public class CustomerType
-    {
-        public readonly string name;
-        public readonly Color color;
-        readonly string[] wantedCategories;
-
-        public CustomerType(string name, Color color, params string[] wantedCategories)
-        {
-            this.name = name;
-            this.color = color;
-            this.wantedCategories = wantedCategories;
-        }
-
-        /// <summary>Sin categorías = le sirve cualquier producto.</summary>
-        public bool Wants(ProductData product) =>
-            wantedCategories.Length == 0 || System.Array.IndexOf(wantedCategories, product.category) >= 0;
-    }
-
-    /// <summary>Cliente simple (cápsula): entra, elige un producto, decide según el precio, paga y sale.</summary>
-    [NoAutoStaticsCleanup] // Types son datos fijos: no cambian entre partidas.
+    /// <summary>
+    /// Cliente simple (cápsula): entra, elige un producto, decide según el precio, paga y sale.
+    /// Se crea desde el prefab Cliente; su collider es trigger para atravesar al jugador sin empujarlo.
+    /// </summary>
     public class Customer : MonoBehaviour
     {
-        public static readonly CustomerType[] Types =
-        {
-            new CustomerType("Guerrero", new Color(0.80f, 0.25f, 0.20f), "Armas", "Armaduras"),
-            new CustomerType("Arquero", new Color(0.25f, 0.65f, 0.30f), "Flechas"),
-            new CustomerType("Campesino", new Color(0.85f, 0.75f, 0.50f)),
-        };
-
         // Reglas del documento de diseño (precio / valor de mercado).
         public const float FairLimit = 1.2f;   // hasta +20%: compra
         public const float DoubtLimit = 1.5f;  // hasta +50%: duda; más: se queja y se va
 
-        const float HalfHeight = 0.85f;
+        public const float HalfHeight = 0.85f;
         const float WalkSpeed = 1.6f;
 
         enum State { Entering, Browsing, Deciding, Doubting, Queueing, Paying, Leaving }
 
-        public CustomerType Type { get; private set; }
+        [SerializeField] Renderer body;
+
+        public CustomerTypeData Type { get; private set; }
         public string Bubble { get; private set; }
         public Color BubbleColor { get; private set; }
         public float BubbleTime { get; private set; }
@@ -56,30 +34,20 @@ namespace TiendaMedieval
         Product carried;
         int agreedPrice;
         float timer;
-        Material material;
 
-        public static Customer Spawn(ShopManager shop, CustomerType type)
+        public void Init(ShopManager owner, CustomerTypeData type)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            go.name = $"Cliente ({type.name})";
-            go.transform.position = shop.spawnPoint.position + Vector3.up * HalfHeight;
-            go.transform.localScale = new Vector3(0.6f, HalfHeight, 0.6f);
-            // Trigger: el cliente atraviesa al jugador en vez de empujarlo.
-            go.GetComponent<Collider>().isTrigger = true;
-            go.AddComponent<Rigidbody>().isKinematic = true;
-
-            var customer = go.AddComponent<Customer>();
-            customer.material = new Material(shop.customerMaterial) { color = type.color };
-            go.GetComponent<Renderer>().sharedMaterial = customer.material;
-            customer.shop = shop;
-            customer.Type = type;
-            customer.state = State.Entering;
-            customer.SetPath(shop.doorOutside.position, shop.doorInside.position);
-            return customer;
+            shop = owner;
+            Type = type;
+            name = "Cliente (" + type.displayName + ")";
+            if (body != null && type.material != null) body.sharedMaterial = type.material;
+            state = State.Entering;
+            SetPath(shop.doorOutside.position, shop.doorInside.position);
         }
 
         void Update()
         {
+            if (shop == null) return; // Sin Init (por ejemplo, un prefab puesto a mano en la escena).
             if (BubbleTime > 0f) BubbleTime -= Time.deltaTime;
             if (carried != null) carried.transform.position = transform.position + Vector3.up * 1.15f;
 
@@ -262,7 +230,6 @@ namespace TiendaMedieval
             ReleaseTarget();
             if (carried != null) Destroy(carried.gameObject);
             if (shop != null) shop.Unregister(this);
-            if (material != null) Destroy(material);
         }
     }
 }

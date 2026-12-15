@@ -1,12 +1,15 @@
 ﻿using System.Text;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace TiendaMedieval
 {
     /// <summary>
     /// Interfaz de depuración del prototipo gris (IMGUI, sin assets).
+    /// Los textos se guardan y solo se rehacen cuando cambian sus números, para no crear basura cada frame.
     /// En la fase 2 se reemplaza por la interfaz de pergamino y madera.
     /// </summary>
+    [NoAutoStaticsCleanup] // Sus campos static son colores fijos.
     public class ShopHUD : MonoBehaviour
     {
         public PlayerInteractor interactor;
@@ -15,9 +18,30 @@ namespace TiendaMedieval
         public float priceTagDistance = 7f;
 
         const float ReferenceHeight = 1080f;
+        const string ControlsText =
+            "WASD moverse · Shift correr · E interactuar · Rueda o Z/X precio (Shift = ±5) · Esc soltar el mouse";
+        const string MorningText =
+            "Mañana: coloca productos y ajusta precios. Abre la puerta (E) cuando estés listo.";
 
-        GUIStyle text, title, centered, bubble, tagStyle;
+        static readonly Color Fair = new Color(0.5f, 1f, 0.5f);
+        static readonly Color Doubt = new Color(1f, 0.85f, 0.3f);
+        static readonly Color Abuse = new Color(1f, 0.4f, 0.35f);
+        static readonly Color Gold = new Color(1f, 0.85f, 0.2f);
+        static readonly Color Faded = new Color(1f, 1f, 1f, 0.75f);
+
+        GUIStyle text, title, centered, bubble, tagStyle, button;
         float scale;
+
+        // Textos guardados y la "llave" con la que se armaron.
+        readonly string[] numbers = new string[1000];
+        string topLine, coinsLine;
+        int topKey = int.MinValue, coinsKey = int.MinValue;
+        readonly string[] cardLines = new string[5];
+        int cardKey = int.MinValue;
+        ProductData cardData;
+        readonly StringBuilder sb = new StringBuilder(256);
+
+        void Awake() => useGUILayout = false; // No usamos GUILayout: se salta el pase de Layout.
 
         void OnGUI()
         {
@@ -30,15 +54,16 @@ namespace TiendaMedieval
             float width = Screen.width / scale;
             float height = ReferenceHeight;
 
-            DrawPriceTags(shop);
-            DrawCustomerBubbles(shop);
-            DrawTopBar(shop, width);
-
             if (shop.Phase == DayPhase.Summary)
             {
-                DrawSummary(shop, width, height);
+                DrawTopBar(shop);
+                DrawNight(shop, width, height);
                 return;
             }
+
+            DrawPriceTags(shop);
+            DrawCustomerBubbles(shop);
+            DrawTopBar(shop);
 
             Shadowed(new Rect(width / 2f - 20f, height / 2f - 22f, 40f, 40f), "+", centered, Color.white);
             DrawProductCard(shop, width);
@@ -47,33 +72,44 @@ namespace TiendaMedieval
                 Shadowed(new Rect(0f, height * 0.58f, width, 40f), interactor.Hint, centered, Color.white);
 
             if (shop.ToastTime > 0f)
-                Shadowed(new Rect(0f, 90f, width, 50f), shop.Toast, title, new Color(1f, 0.9f, 0.5f));
+                Shadowed(new Rect(0f, 90f, width, 50f), shop.Toast, centered, new Color(1f, 0.9f, 0.5f));
 
             if (shop.Phase == DayPhase.Morning)
-                Shadowed(new Rect(0f, height - 170f, width, 40f),
-                    "Mañana: coloca productos y ajusta precios. Abre la puerta (E) cuando estés listo.",
-                    centered, new Color(1f, 0.95f, 0.8f));
+                Shadowed(new Rect(0f, height - 170f, width, 40f), MorningText, centered, new Color(1f, 0.95f, 0.8f));
 
             if (Cursor.lockState != CursorLockMode.Locked)
                 Shadowed(new Rect(0f, height / 2f + 40f, width, 40f), "Haz clic para controlar", centered, Color.yellow);
 
-            Shadowed(new Rect(20f, height - 50f, width - 40f, 30f),
-                "WASD moverse · Shift correr · E interactuar · Rueda o Z/X precio (Shift = ±5) · Esc soltar el mouse",
-                text, new Color(1f, 1f, 1f, 0.75f));
+            Shadowed(new Rect(20f, height - 50f, width - 40f, 30f), ControlsText, text, Faded);
         }
 
-        void DrawTopBar(ShopManager shop, float width)
+        // ---------- Partes de la interfaz ----------
+
+        void DrawTopBar(ShopManager shop)
         {
-            GUI.Box(new Rect(10f, 10f, 560f, 70f), GUIContent.none);
-            string phase = shop.Phase switch
+            int seconds = Mathf.CeilToInt(shop.TimeLeft);
+            int key = shop.Day * 100000 + (int)shop.Phase * 10000 + seconds;
+            if (key != topKey)
             {
-                DayPhase.Morning => "Mañana",
-                DayPhase.Open => $"Abierto  {FormatTime(shop.TimeLeft)}",
-                DayPhase.Closing => "Cerrando: atiende a los últimos clientes",
-                _ => "Noche",
-            };
-            Shadowed(new Rect(25f, 18f, 540f, 30f), $"Día {shop.Day} · {phase}", title, Color.white);
-            Shadowed(new Rect(25f, 48f, 540f, 30f), $"Monedas: {shop.Coins}", text, new Color(1f, 0.85f, 0.2f));
+                topKey = key;
+                string phase = shop.Phase switch
+                {
+                    DayPhase.Morning => "Mañana",
+                    DayPhase.Open => $"Abierto  {seconds / 60}:{seconds % 60:00}",
+                    DayPhase.Closing => "Cerrando: atiende a los últimos clientes",
+                    _ => "Noche",
+                };
+                topLine = $"Día {shop.Day} · {phase}";
+            }
+            if (shop.Coins != coinsKey)
+            {
+                coinsKey = shop.Coins;
+                coinsLine = "Monedas: " + shop.Coins;
+            }
+
+            GUI.Box(new Rect(10f, 10f, 560f, 70f), GUIContent.none);
+            Shadowed(new Rect(25f, 18f, 540f, 30f), topLine, title, Color.white);
+            Shadowed(new Rect(25f, 48f, 540f, 30f), coinsLine, text, Gold);
         }
 
         void DrawProductCard(ShopManager shop, float width)
@@ -82,89 +118,152 @@ namespace TiendaMedieval
             if (data == null) return;
 
             int price = shop.GetPrice(data);
-            float ratio = price / (float)data.marketValue;
-            int percent = Mathf.RoundToInt((ratio - 1f) * 100f);
             shop.Stats.soldByProduct.TryGetValue(data, out int soldToday);
+            int onShelves = shop.CountOnShelves(data);
+            int inCrates = shop.CountInCrates(data);
+            int key = ((price * 1000 + soldToday) * 100 + onShelves) * 100 + inCrates;
+            if (data != cardData || key != cardKey)
+            {
+                cardData = data;
+                cardKey = key;
+                int percent = Mathf.RoundToInt((price / (float)data.marketValue - 1f) * 100f);
+                cardLines[0] = $"{data.displayName}  ({data.category})";
+                cardLines[1] = $"Costo: {data.cost}    Valor de mercado: {data.marketValue}";
+                cardLines[2] = $"Tu precio: {price}   ({(percent >= 0 ? "+" : "")}{percent}% vs mercado)";
+                cardLines[3] = $"Ganancia por venta: {price - data.cost}    Vendidos hoy: {soldToday}";
+                cardLines[4] = $"En estantes: {onShelves}    En cajas: {inCrates}";
+            }
 
-            var rect = new Rect(width - 390f, 10f, 380f, 230f);
+            var rect = new Rect(width - 410f, 10f, 400f, 230f);
             GUI.Box(rect, GUIContent.none);
             float x = rect.x + 15f, y = rect.y + 10f, w = rect.width - 30f;
-            Shadowed(new Rect(x, y, w, 32f), $"{data.displayName}  ({data.category})", title, Color.white);
-            Shadowed(new Rect(x, y + 40f, w, 28f), $"Costo: {data.cost}    Valor de mercado: {data.marketValue}", text, Color.white);
-            Shadowed(new Rect(x, y + 72f, w, 28f), $"Tu precio: {price}   ({(percent >= 0 ? "+" : "")}{percent}% vs mercado)",
-                text, RatioColor(ratio));
-            Shadowed(new Rect(x, y + 104f, w, 28f), $"Ganancia por venta: {price - data.cost}", text, Color.white);
-            Shadowed(new Rect(x, y + 136f, w, 28f), $"Vendidos hoy: {soldToday}", text, Color.white);
-            Shadowed(new Rect(x, y + 176f, w, 28f), "Rueda o Z/X: cambiar precio", text, new Color(1f, 1f, 1f, 0.7f));
+            Shadowed(new Rect(x, y, w, 32f), cardLines[0], title, Color.white);
+            Shadowed(new Rect(x, y + 40f, w, 28f), cardLines[1], text, Color.white);
+            Shadowed(new Rect(x, y + 72f, w, 28f), cardLines[2], text, RatioColor(price / (float)data.marketValue));
+            Shadowed(new Rect(x, y + 104f, w, 28f), cardLines[3], text, Color.white);
+            Shadowed(new Rect(x, y + 136f, w, 28f), cardLines[4], text, Color.white);
+            Shadowed(new Rect(x, y + 176f, w, 28f), "Rueda o Z/X: cambiar precio", text, Faded);
         }
 
         void DrawPriceTags(ShopManager shop)
         {
             var camPos = cam.transform.position;
-            foreach (var product in Product.All)
+            float maxSqr = priceTagDistance * priceTagDistance;
+            var all = Product.All;
+            for (int i = 0; i < all.Count; i++)
             {
+                var product = all[i];
                 if (product.Shelf == null || product.data == null) continue;
                 var worldPos = product.transform.position + Vector3.up * (product.data.size.y * 0.5f + 0.12f);
-                if ((worldPos - camPos).sqrMagnitude > priceTagDistance * priceTagDistance) continue;
+                if ((worldPos - camPos).sqrMagnitude > maxSqr) continue;
                 if (!ToGui(worldPos, out var gui)) continue;
 
                 int price = shop.GetPrice(product.data);
-                var color = RatioColor(price / (float)product.data.marketValue);
-                Shadowed(new Rect(gui.x - 40f, gui.y - 14f, 80f, 28f), price.ToString(), tagStyle, color);
+                Shadowed(new Rect(gui.x - 40f, gui.y - 14f, 80f, 28f), Number(price), tagStyle,
+                    RatioColor(price / (float)product.data.marketValue));
             }
         }
 
         void DrawCustomerBubbles(ShopManager shop)
         {
-            foreach (var customer in shop.Customers)
+            var camPos = cam.transform.position;
+            var customers = shop.Customers;
+            for (int i = 0; i < customers.Count; i++)
             {
-                if (customer == null) continue;
-                if (!ToGui(customer.transform.position + Vector3.up * 1.25f, out var gui)) continue;
-                Shadowed(new Rect(gui.x - 60f, gui.y, 120f, 24f), customer.Type.name, tagStyle, new Color(1f, 1f, 1f, 0.8f));
+                var customer = customers[i];
+                if (customer == null || customer.Type == null) continue;
+                var head = customer.transform.position + Vector3.up * 1.25f;
+                // No mostrar el globo de un cliente que está detrás de una pared.
+                if (Physics.Linecast(camPos, head, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+                if (!ToGui(head, out var gui)) continue;
+                Shadowed(new Rect(gui.x - 60f, gui.y, 120f, 24f), customer.Type.displayName, tagStyle, Faded);
                 if (customer.BubbleTime > 0f)
                     Shadowed(new Rect(gui.x - 60f, gui.y - 50f, 120f, 50f), customer.Bubble, bubble, customer.BubbleColor);
             }
         }
 
-        void DrawSummary(ShopManager shop, float width, float height)
+        /// <summary>Resumen del día (izquierda) y pedido para mañana (derecha). Aquí el mouse está libre.</summary>
+        void DrawNight(ShopManager shop, float width, float height)
         {
             var stats = shop.LastDay ?? shop.Stats;
-            var rect = new Rect(width / 2f - 330f, height / 2f - 280f, 660f, 560f);
-            GUI.Box(rect, GUIContent.none);
-            GUI.Box(rect, GUIContent.none);
+            float top = height / 2f - 300f;
 
-            var sb = new StringBuilder();
-            sb.AppendLine($"Ventas: {stats.sales}");
-            sb.AppendLine($"Ingresos: +{stats.revenue}");
-            sb.AppendLine($"Gastado en mercancía: {stats.spent}");
-            sb.AppendLine($"Ganancia del día: {stats.Profit}");
-            sb.AppendLine($"Monedas: {shop.Coins}");
+            // --- Resumen ---
+            var left = new Rect(width / 2f - 620f, top, 580f, 600f);
+            GUI.Box(left, GUIContent.none);
+            GUI.Box(left, GUIContent.none);
+            sb.Clear();
+            if (stats.soldOut) sb.AppendLine("¡Vendiste todo!");
+            sb.Append("Ventas: ").Append(stats.sales).AppendLine();
+            sb.Append("Ingresos: +").Append(stats.revenue).AppendLine();
+            sb.Append("Costo de lo vendido: -").Append(stats.costOfSold).AppendLine();
+            sb.Append("Ganancia: ").Append(stats.Profit).AppendLine();
+            if (stats.orderCost > 0) sb.Append("Pagaste anoche por mercancía: ").Append(stats.orderCost).AppendLine();
             sb.AppendLine();
             sb.AppendLine("Clientes:");
-            sb.AppendLine($"   Contentos ($): {stats.happy}");
-            sb.AppendLine($"   Dudaron y compraron (?): {stats.doubtful}");
-            sb.AppendLine($"   Dudaron y se fueron (...): {stats.walkedAway}");
-            sb.AppendLine($"   Se quejaron del precio (!!): {stats.angry}");
-            sb.AppendLine($"   No encontraron lo que buscaban (X): {stats.noStock}");
+            sb.Append("   Contentos ($): ").Append(stats.happy).AppendLine();
+            sb.Append("   Dudaron y compraron (?): ").Append(stats.doubtful).AppendLine();
+            sb.Append("   Dudaron y se fueron (...): ").Append(stats.walkedAway).AppendLine();
+            sb.Append("   Se quejaron del precio (!!): ").Append(stats.angry).AppendLine();
+            sb.Append("   No encontraron lo que buscaban (X): ").Append(stats.noStock).AppendLine();
             sb.AppendLine();
             sb.Append("Vendidos: ");
             if (stats.soldByProduct.Count == 0) sb.Append("nada");
-            foreach (var pair in stats.soldByProduct) sb.Append($"{pair.Key.displayName} x{pair.Value}   ");
+            foreach (var pair in stats.soldByProduct) sb.Append(pair.Key.displayName).Append(" x").Append(pair.Value).Append("   ");
 
-            float x = rect.x + 30f, w = rect.width - 60f;
-            Shadowed(new Rect(x, rect.y + 20f, w, 40f), $"Fin del día {shop.Day}", title, new Color(1f, 0.85f, 0.4f));
-            Shadowed(new Rect(x, rect.y + 70f, w, 400f), sb.ToString(), text, Color.white);
-            Shadowed(new Rect(x, rect.yMax - 60f, w, 40f), $"Pulsa E o Enter para empezar el día {shop.Day + 1}",
-                centered, Color.yellow);
+            float x = left.x + 25f, w = left.width - 50f;
+            Shadowed(new Rect(x, left.y + 20f, w, 40f), "Fin del día " + shop.Day, title, new Color(1f, 0.85f, 0.4f));
+            Shadowed(new Rect(x, left.y + 70f, w, 520f), sb.ToString(), text, Color.white);
+
+            // --- Pedido ---
+            var right = new Rect(width / 2f + 20f, top, 600f, 600f);
+            GUI.Box(right, GUIContent.none);
+            GUI.Box(right, GUIContent.none);
+            x = right.x + 25f;
+            w = right.width - 50f;
+            Shadowed(new Rect(x, right.y + 20f, w, 40f), "Pedido para mañana", title, new Color(1f, 0.85f, 0.4f));
+            Shadowed(new Rect(x, right.y + 58f, w, 28f), "Llega en la mañana a las cajas del almacén", text, Faded);
+
+            float rowY = right.y + 100f;
+            foreach (var product in shop.catalog)
+            {
+                int amount = shop.GetOrder(product);
+                int have = shop.CountInCrates(product) + shop.CountOnShelves(product);
+                Shadowed(new Rect(x, rowY, 300f, 30f), product.displayName, title, Color.white);
+                Shadowed(new Rect(x, rowY + 34f, 300f, 28f), $"Costo {product.cost} · Tienes {have}", text, Faded);
+
+                GUI.enabled = amount > 0;
+                if (GUI.Button(new Rect(x + 310f, rowY + 8f, 50f, 46f), "-", button)) shop.ChangeOrder(product, -1);
+                GUI.enabled = true;
+                Shadowed(new Rect(x + 360f, rowY + 8f, 60f, 46f), Number(amount), centered, Color.white);
+                GUI.enabled = shop.CanAddToOrder(product);
+                if (GUI.Button(new Rect(x + 420f, rowY + 8f, 50f, 46f), "+", button)) shop.ChangeOrder(product, 1);
+                GUI.enabled = true;
+                Shadowed(new Rect(x + 475f, rowY + 8f, 80f, 46f), Number(amount * product.cost), centered, Gold);
+                rowY += 80f;
+            }
+
+            int total = shop.OrderTotal();
+            Shadowed(new Rect(x, rowY + 10f, w, 30f), $"Total del pedido: {total}", title, Gold);
+            Shadowed(new Rect(x, rowY + 46f, w, 30f), $"Monedas después del pedido: {shop.Coins - total}", text, Color.white);
+
+            if (GUI.Button(new Rect(x, right.yMax - 90f, w, 60f), $"Confirmar y empezar el día {shop.Day + 1}  (Enter)", button))
+                shop.ConfirmOrderAndStartNextDay();
         }
 
         // ---------- Utilidades ----------
 
+        string Number(int value)
+        {
+            if (value < 0 || value >= numbers.Length) return value.ToString();
+            return numbers[value] ??= value.ToString();
+        }
+
         static Color RatioColor(float ratio)
         {
-            if (ratio <= Customer.FairLimit) return new Color(0.5f, 1f, 0.5f);
-            if (ratio <= Customer.DoubtLimit) return new Color(1f, 0.85f, 0.3f);
-            return new Color(1f, 0.4f, 0.35f);
+            if (ratio <= Customer.FairLimit) return Fair;
+            if (ratio <= Customer.DoubtLimit) return Doubt;
+            return Abuse;
         }
 
         bool ToGui(Vector3 world, out Vector2 gui)
@@ -172,12 +271,6 @@ namespace TiendaMedieval
             var screen = cam.WorldToScreenPoint(world);
             gui = new Vector2(screen.x / scale, (Screen.height - screen.y) / scale);
             return screen.z > 0f;
-        }
-
-        static string FormatTime(float seconds)
-        {
-            int s = Mathf.CeilToInt(seconds);
-            return $"{s / 60}:{s % 60:00}";
         }
 
         static void Shadowed(Rect rect, string content, GUIStyle style, Color color)
@@ -198,6 +291,7 @@ namespace TiendaMedieval
             centered = new GUIStyle(text) { fontSize = 26, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             bubble = new GUIStyle(centered) { fontSize = 40 };
             tagStyle = new GUIStyle(centered) { fontSize = 20 };
+            button = new GUIStyle(GUI.skin.button) { fontSize = 26, fontStyle = FontStyle.Bold };
         }
     }
 }

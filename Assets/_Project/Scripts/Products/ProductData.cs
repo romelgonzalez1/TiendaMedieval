@@ -12,9 +12,9 @@ namespace TiendaMedieval
         [Min(0)] public int cost = 10;
         [Min(1)] public int marketValue = 20;
 
-        [Header("Prototipo gris")]
-        [Tooltip("Tamaño del cubo. El eje X es el largo (va a lo largo del estante).")]
+        [Tooltip("Tamaño del producto. El eje X es el largo (va a lo largo del estante).")]
         public Vector3 size = new Vector3(0.3f, 0.3f, 0.3f);
-        public Material material;
+        [Tooltip("Prefab que se crea al sacar el producto de una caja.")]
+        public Product prefab;
     }
 }

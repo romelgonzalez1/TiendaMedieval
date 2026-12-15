@@ -63,12 +63,18 @@ Gemas y libros pueden quedar fuera del primer prototipo.
 - [x] Cliente simple (cápsula) que entra, elige, decide según el precio y sale
 - [x] Contador de monedas y un día de 5 minutos con resumen al cerrar
 - [ ] Prueba de juego de Romel: ¿poner precios entretiene 10 minutos? (anotar qué aburre y qué divierte)
+  - Primera prueba (2026-12-14): le gusta gestionar el dinero y organizar estantes; no le gustó esperar sin nada que vender ni las caídas de FPS. Se agregó stock limitado + pedido nocturno + cierre automático al vender todo.
 
 **Cómo está hecho el prototipo (fase 1):**
-- Escena: `Assets/_Project/Scenes/Tienda.unity`. Se reconstruye desde cero con `unity command script run --file AgentScripts/BuildPrototype.cs --entry BuildPrototype.All` (borra los cambios hechos a mano en la escena).
-- Código en `Assets/_Project/Scripts` (namespace `TiendaMedieval`): `ShopManager` (monedas, precios, día, fila), `Customer`, `Product`/`ProductData`/`ProductCrate`, `ShelfSurface`, `ShopDoor`, `FirstPersonController`, `PlayerInteractor`, `ShopHUD` (IMGUI de depuración; se reemplaza en la fase 2).
-- Precio por tipo de producto (no por unidad). Sacar de una caja cuesta el costo; devolver a la caja lo reembolsa.
+- Escena: `Assets/_Project/Scenes/Tienda.unity`. Se reconstruye desde cero (escena, prefabs y datos) con `unity command script run --file AgentScripts/BuildPrototype.cs --entry BuildPrototype.All`. Borra los cambios hechos a mano en la escena y los prefabs: para cambios permanentes, edita el constructor.
+- Carpetas de `Assets/_Project`: `Art/Materials`, `Data/Products` (ProductData), `Data/Customers` (CustomerTypeData), `Prefabs/Products` (Producto base + una variante por producto), `Prefabs/Characters` (Cliente), `Prefabs/Shop` (Estante, Caja), `Scenes`, `Scripts/{Customers,Player,Products,Shop,UI}`.
+- Jerarquía de la escena: `Iluminacion`, `Entorno` (estático), `Tienda` (Puerta con cartel, Muebles, Almacen, PuntosClientes, Productos), `Clientes` (se llenan al jugar), `Jugador`, `Sistemas/GestorTienda`.
+- Código (namespace `TiendaMedieval`): `ShopManager` (monedas, precios, inventario, pedido nocturno, día, fila), `Customer` + `CustomerTypeData`, `Product`/`ProductData`/`ProductCrate`, `ShelfSurface` (el frente es su eje Z), `ShopDoor` (puerta + cartel abierto/cerrado), `FirstPersonController`, `PlayerInteractor`, `ShopHUD` (IMGUI de depuración con textos cacheados; se reemplaza en la fase 2).
+- Economía: precio por tipo de producto (no por unidad). Las cajas tienen stock limitado; de noche se hace el pedido (se paga al confirmar, llega a las cajas en la mañana). Ganancia = ingresos - costo de lo vendido.
+- El día termina por tiempo, al vender todo (cajas + estantes + mano + suelo = 0) o con E en el cartel junto a la puerta. Si no tienes mercancía ni monedas, un vecino regala 3 del producto más barato (nunca hay derrota).
+- Rendimiento: en el editor el FPS es menor que en una build (la ventana Game del editor genera basura propia). Medir con `diagnostics profiler_record` o en una build.
 - Unity 6.7 exige `[AutoStaticsCleanup]` (con `partial`) o `[NoAutoStaticsCleanup]` en clases con campos `static`.
+- Pruebas: `runtime simulate_key` sirve para teclas; los clics simulados no llegan a los botones IMGUI.
 
 ## Herramientas en esta PC (Windows 11)
 
