@@ -13,6 +13,10 @@ namespace TiendaMedieval
         public int happy, doubtful, angry, walkedAway, noStock;
         public bool soldOut;
         public readonly Dictionary<ProductData, int> soldByProduct = new Dictionary<ProductData, int>();
+        /// <summary>No compraron por el precio (se fueron con "..." o "!!").</summary>
+        public readonly Dictionary<ProductData, int> rejectedByProduct = new Dictionary<ProductData, int>();
+        /// <summary>Buscaron algo y no había en los estantes.</summary>
+        public readonly Dictionary<CustomerTypeData, int> noStockByType = new Dictionary<CustomerTypeData, int>();
         /// <summary>Lo que ganaste con lo vendido: ingresos menos lo que te costó esa mercancía.</summary>
         public int Profit => revenue - costOfSold;
     }
@@ -32,7 +36,7 @@ namespace TiendaMedieval
         public Customer customerPrefab;
         public CustomerTypeData[] customerTypes;
         [Tooltip("Segundos entre clientes (mínimo y máximo).")]
-        public Vector2 customerInterval = new Vector2(10f, 20f);
+        public Vector2 customerInterval = new Vector2(5f, 10f);
         public int maxCustomers = 4;
 
         [Header("Día")]
@@ -66,6 +70,7 @@ namespace TiendaMedieval
         readonly List<Customer> queue = new List<Customer>();
         float nextSpawn;
         float nextStockCheck;
+        readonly List<CustomerTypeData> wantingTypes = new List<CustomerTypeData>();
 
         public IReadOnlyList<Customer> Customers => customers;
 
@@ -90,7 +95,8 @@ namespace TiendaMedieval
             {
                 case DayPhase.Open:
                     TimeLeft -= Time.deltaTime;
-                    nextSpawn -= Time.deltaTime;
+                    // Con la tienda vacía de clientes, el siguiente llega el doble de rápido.
+                    nextSpawn -= customers.Count == 0 ? Time.deltaTime * 2f : Time.deltaTime;
                     if (nextSpawn <= 0f && customers.Count < maxCustomers)
                     {
                         SpawnCustomer();
@@ -103,10 +109,14 @@ namespace TiendaMedieval
                         nextStockCheck = 0.5f;
                         if (TotalMerchandise() == 0)
                         {
-                            Stats.soldOut = Stats.sales > 0;
+                            // El último producto puede ir en manos de un cliente que aún no paga.
+                            bool onFloor = HasProductsOnFloor();
+                            Stats.soldOut = !onFloor && (Stats.sales > 0 || queue.Count > 0);
                             StartClosing(Stats.soldOut
                                 ? "¡Vendiste todo! Cerrando la tienda"
-                                : "No tienes nada que vender: haz un pedido esta noche");
+                                : onFloor
+                                    ? "Solo queda mercancía en el suelo: mañana estará en sus cajas"
+                                    : "No tienes nada que vender: haz un pedido esta noche");
                             break;
                         }
                     }
@@ -130,9 +140,10 @@ namespace TiendaMedieval
         public void OpenShop()
         {
             if (Phase != DayPhase.Morning) return;
+            if (TotalMerchandise() == 0) ReturnLooseProducts(); // no abrir con todo en el suelo
             Phase = DayPhase.Open;
             TimeLeft = dayLengthSeconds;
-            nextSpawn = 2f;
+            nextSpawn = 1f;
             nextStockCheck = 0f;
             if (door != null) door.SetOpen(true);
             Notify("¡Tienda abierta! El cartel junto a la puerta la cierra antes");
@@ -163,6 +174,7 @@ namespace TiendaMedieval
                 if (crate != null && pair.Value > 0) crate.Deliver(pair.Value);
             }
             order.Clear();
+            ReturnLooseProducts();
 
             Day++;
             Stats = new DayStats { orderCost = total };
@@ -177,8 +189,8 @@ namespace TiendaMedieval
             if (TotalMerchandise() > 0) return;
             ProductData cheapest = null;
             foreach (var product in catalog)
-                if (cheapest == null || product.cost < cheapest.cost) cheapest = product;
-            if (cheapest == null || Coins >= cheapest.cost) return;
+                if (product != null && (cheapest == null || product.cost < cheapest.cost)) cheapest = product;
+            if (cheapest == null || Coins >= cheapest.cost * 3) return;
 
             var crate = CrateFor(cheapest);
             if (crate == null) return;
@@ -240,15 +252,44 @@ namespace TiendaMedieval
             return count;
         }
 
-        /// <summary>Todo lo que aún puedes vender: cajas, estantes, tu mano y el suelo.</summary>
+        /// <summary>Todo lo que aún puedes vender: cajas, estantes, tu mano y lo que está cayendo (el suelo no cuenta).</summary>
         public int TotalMerchandise()
         {
             int count = 0;
             foreach (var crate in crates)
                 if (crate != null) count += crate.stock;
             foreach (var p in Product.All)
-                if (!p.IsTaken) count++;
+                if (!p.IsTaken && (!p.IsLoose || p.IsSettling)) count++;
             return count;
+        }
+
+        /// <summary>Cajas más todos los productos de ese tipo que nadie se llevó (estantes, mano y suelo).</summary>
+        public int CountTotal(ProductData product)
+        {
+            int count = CountInCrates(product);
+            foreach (var p in Product.All)
+                if (p.data == product && !p.IsTaken) count++;
+            return count;
+        }
+
+        bool HasProductsOnFloor()
+        {
+            foreach (var p in Product.All)
+                if (p.IsLoose) return true;
+            return false;
+        }
+
+        /// <summary>Recoge lo que quedó en el suelo y lo devuelve a sus cajas, para que nada se pierda.</summary>
+        void ReturnLooseProducts()
+        {
+            // De atrás hacia adelante: devolver un producto lo saca de Product.All al momento.
+            for (int i = Product.All.Count - 1; i >= 0; i--)
+            {
+                var p = Product.All[i];
+                if (!p.IsLoose) continue;
+                var crate = CrateFor(p.data);
+                if (crate != null) crate.Return(p);
+            }
         }
 
         // ---------- Ventas ----------
@@ -261,6 +302,37 @@ namespace TiendaMedieval
             Stats.costOfSold += product.cost;
             Stats.soldByProduct.TryGetValue(product, out int sold);
             Stats.soldByProduct[product] = sold + 1;
+        }
+
+        /// <summary>Un cliente no compró por el precio.</summary>
+        public void RegisterRejection(ProductData product)
+        {
+            Stats.rejectedByProduct.TryGetValue(product, out int count);
+            Stats.rejectedByProduct[product] = count + 1;
+        }
+
+        /// <summary>Un cliente buscó algo y no había en los estantes.</summary>
+        public void RegisterNoStock(CustomerTypeData type)
+        {
+            Stats.noStock++;
+            Stats.noStockByType.TryGetValue(type, out int count);
+            Stats.noStockByType[type] = count + 1;
+
+            string cats = type.wantedCategories != null && type.wantedCategories.Length > 0
+                ? string.Join(", ", type.wantedCategories)
+                : "algo";
+
+            bool inCrates = false;
+            foreach (var crate in crates)
+                if (crate != null && crate.stock > 0 && crate.data != null && type.Wants(crate.data))
+                {
+                    inCrates = true;
+                    break;
+                }
+
+            Notify(inCrates
+                ? $"Un {type.displayName} buscaba {cats} y el estante está vacío: ¡repón!"
+                : $"Un {type.displayName} buscaba {cats}: pídelo esta noche");
         }
 
         public void RegisterMood(CustomerMood mood)
@@ -286,7 +358,24 @@ namespace TiendaMedieval
         void SpawnCustomer()
         {
             if (customerPrefab == null || customerTypes == null || customerTypes.Length == 0) return;
-            var type = customerTypes[Random.Range(0, customerTypes.Length)];
+            // 75%: un tipo que quiere algo que está en venta; si no, cualquiera (habrá clientes "X").
+            CustomerTypeData type = null;
+            if (Random.value < 0.75f)
+            {
+                wantingTypes.Clear();
+                foreach (var candidate in customerTypes)
+                {
+                    if (candidate == null) continue;
+                    foreach (var p in Product.All)
+                        if (p.IsForSale && candidate.Wants(p.data))
+                        {
+                            wantingTypes.Add(candidate);
+                            break;
+                        }
+                }
+                if (wantingTypes.Count > 0) type = wantingTypes[Random.Range(0, wantingTypes.Count)];
+            }
+            if (type == null) type = customerTypes[Random.Range(0, customerTypes.Length)];
             var position = spawnPoint.position + Vector3.up * Customer.HalfHeight;
             var customer = Instantiate(customerPrefab, position, Quaternion.identity, customersRoot);
             customer.Init(this, type);

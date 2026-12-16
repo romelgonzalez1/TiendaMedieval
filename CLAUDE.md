@@ -22,7 +22,7 @@ Documento de diseño completo (Claude Doc): https://claude.ai/artifact/34jG8oadM
 Si el jugador no abre la tienda, el día no avanza.
 
 ### Mecánicas
-- **Clientes:** tipo (guerrero, arquero, jinete, mago, campesino) que decide la categoría que buscan, y un presupuesto. Precio hasta +20% sobre el valor de mercado: compra. Entre +20% y +50%: duda y a veces se va. Más de +50%: se queja y se va. Reacción con iconos en un globo, sin texto.
+- **Clientes:** tipo (guerrero, arquero, jinete, mago, campesino) que decide la categoría que buscan, y un presupuesto. Cada cliente trae su propio límite justo, al azar entre +5% y +35% sobre el valor de mercado: hasta ahí compra; hasta 30 puntos más, duda y a veces se va; por encima, se queja y se va (decidido el 2026-12-16; antes era +20% / +50% fijo). Reacción con iconos en un globo, sin texto.
 - **Precios:** el jugador los pone en la etiqueta. Un libro de cuentas muestra costo, valor de mercado y ventas de ayer. El valor de mercado varía un poco con la demanda.
 - **Inventario físico:** se toma de cajas del almacén y se coloca en huecos por tamaño (arma larga, objeto pequeño, armadura).
 - **Proveedores:** pedido de noche en un tablón, llega en la mañana. Más proveedores (enano herrero, bruja de gemas) se desbloquean con reputación.
@@ -71,7 +71,10 @@ Gemas y libros pueden quedar fuera del primer prototipo.
 - Jerarquía de la escena: `Iluminacion`, `Entorno` (estático), `Tienda` (Puerta con cartel, Muebles, Almacen, PuntosClientes, Productos), `Clientes` (se llenan al jugar), `Jugador`, `Sistemas/GestorTienda`.
 - Código (namespace `TiendaMedieval`): `ShopManager` (monedas, precios, inventario, pedido nocturno, día, fila), `Customer` + `CustomerTypeData`, `Product`/`ProductData`/`ProductCrate`, `ShelfSurface` (el frente es su eje Z), `ShopDoor` (puerta + cartel abierto/cerrado), `FirstPersonController`, `PlayerInteractor`, `ShopHUD` (IMGUI de depuración con textos cacheados; se reemplaza en la fase 2).
 - Economía: precio por tipo de producto (no por unidad). Las cajas tienen stock limitado; de noche se hace el pedido (se paga al confirmar, llega a las cajas en la mañana). Ganancia = ingresos - costo de lo vendido.
-- El día termina por tiempo, al vender todo (cajas + estantes + mano + suelo = 0) o con E en el cartel junto a la puerta. Si no tienes mercancía ni monedas, un vecino regala 3 del producto más barato (nunca hay derrota).
+- Con esta regla el mejor precio depende del stock: con poca mercancía conviene cobrar caro, con mucha conviene bajar. La ficha muestra la reacción esperada por color y el resumen dice qué productos se rechazaron por precio y qué tipo de cliente no encontró nada.
+- Clientes cada 5 a 10 s (el doble de rápido si la tienda está vacía); al menos el 75% busca algo que está en venta, si lo hay.
+- Un producto soltado sobre un estante (o encima de otro) se acomoda solo en el hueco libre más cercano a lo largo del estante y queda en venta; si el estante está lleno o cae fuera del mapa, vuelve a su caja. Lo que quede en el suelo vuelve a sus cajas al empezar el día siguiente.
+- El día termina por tiempo, al vender todo (cajas + estantes + mano = 0; el suelo no cuenta) o con E en el cartel junto a la puerta. Si no tienes mercancía ni monedas para 3 unidades del producto más barato, un vecino te regala 3 (nunca hay derrota).
 - Rendimiento: en el editor el FPS es menor que en una build (la ventana Game del editor genera basura propia). Medir con `diagnostics profiler_record` o en una build.
 - Unity 6.7 exige `[AutoStaticsCleanup]` (con `partial`) o `[NoAutoStaticsCleanup]` en clases con campos `static`.
 - Pruebas: `runtime simulate_key` sirve para teclas; los clics simulados no llegan a los botones IMGUI.

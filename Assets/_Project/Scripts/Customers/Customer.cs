@@ -11,9 +11,10 @@ namespace TiendaMedieval
     /// </summary>
     public class Customer : MonoBehaviour
     {
-        // Reglas del documento de diseño (precio / valor de mercado).
-        public const float FairLimit = 1.2f;   // hasta +20%: compra
-        public const float DoubtLimit = 1.5f;  // hasta +50%: duda; más: se queja y se va
+        // Cada cliente tiene su propio límite justo (precio / valor de mercado) dentro de este rango.
+        public const float MinFairLimit = 1.05f; // hasta aquí compran todos
+        public const float MaxFairLimit = 1.35f; // por encima de esto nadie compra sin dudar
+        public const float DoubtMargin = 0.30f;  // sobre su límite justo: duda; más allá: se queja
 
         public const float HalfHeight = 0.85f;
         const float WalkSpeed = 1.6f;
@@ -34,11 +35,13 @@ namespace TiendaMedieval
         Product carried;
         int agreedPrice;
         float timer;
+        float fairLimit;
 
         public void Init(ShopManager owner, CustomerTypeData type)
         {
             shop = owner;
             Type = type;
+            fairLimit = Random.Range(MinFairLimit, MaxFairLimit);
             name = "Cliente (" + type.displayName + ")";
             if (body != null && type.material != null) body.sharedMaterial = type.material;
             state = State.Entering;
@@ -99,7 +102,7 @@ namespace TiendaMedieval
             if (options.Count == 0)
             {
                 Say("X", new Color(0.75f, 0.75f, 0.75f));
-                shop.RegisterMood(CustomerMood.NoStock);
+                shop.RegisterNoStock(Type);
                 Leave();
                 return;
             }
@@ -115,22 +118,24 @@ namespace TiendaMedieval
             int price = shop.GetPrice(target.data);
             float ratio = price / (float)target.data.marketValue;
 
-            if (ratio <= FairLimit)
+            float doubtLimit = fairLimit + DoubtMargin;
+
+            if (ratio <= fairLimit)
             {
                 Say("$", new Color(0.4f, 0.9f, 0.4f));
                 shop.RegisterMood(alreadyDoubted ? CustomerMood.Doubt : CustomerMood.Happy);
                 Buy(price);
             }
-            else if (ratio <= DoubtLimit && !alreadyDoubted)
+            else if (ratio <= doubtLimit && !alreadyDoubted)
             {
                 Say("?", new Color(1f, 0.85f, 0.3f), 1.6f);
                 state = State.Doubting;
                 timer = 1.6f;
             }
-            else if (ratio <= DoubtLimit)
+            else if (ratio <= doubtLimit)
             {
-                // Entre +20% y +50%: cuanto más caro, menos probable que compre.
-                float chance = Mathf.Lerp(0.7f, 0.2f, (ratio - FairLimit) / (DoubtLimit - FairLimit));
+                // En la zona de duda: cuanto más caro, menos probable que compre.
+                float chance = Mathf.Lerp(0.7f, 0.2f, (ratio - fairLimit) / DoubtMargin);
                 if (Random.value < chance)
                 {
                     Say("$", new Color(1f, 0.85f, 0.3f));
@@ -141,6 +146,7 @@ namespace TiendaMedieval
                 {
                     Say("...", new Color(1f, 0.6f, 0.3f));
                     shop.RegisterMood(CustomerMood.WalkedAway);
+                    shop.RegisterRejection(target.data);
                     ReleaseTarget();
                     Leave();
                 }
@@ -149,6 +155,7 @@ namespace TiendaMedieval
             {
                 Say("!!", new Color(1f, 0.3f, 0.25f));
                 shop.RegisterMood(CustomerMood.Angry);
+                shop.RegisterRejection(target.data);
                 ReleaseTarget();
                 Leave();
             }

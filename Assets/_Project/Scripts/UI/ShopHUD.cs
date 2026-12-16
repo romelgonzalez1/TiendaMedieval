@@ -23,23 +23,44 @@ namespace TiendaMedieval
         const string MorningText =
             "Mañana: coloca productos y ajusta precios. Abre la puerta (E) cuando estés listo.";
 
-        static readonly Color Fair = new Color(0.5f, 1f, 0.5f);
-        static readonly Color Doubt = new Color(1f, 0.85f, 0.3f);
-        static readonly Color Abuse = new Color(1f, 0.4f, 0.35f);
+        // Bandas de precio según precio / valor de mercado (ver Customer.MinFairLimit, MaxFairLimit, DoubtMargin).
+        const string BandAll = "Todos compran";
+        const string BandSome = "Algunos dudan";
+        const string BandMany = "Muchos se van";
+        const string BandAngry = "Se quejan y se van";
+        static readonly string[] BandTexts = { BandAll, BandSome, BandMany, BandAngry };
+        static readonly Color[] BandColors =
+        {
+            new Color(0.5f, 1f, 0.5f),
+            new Color(1f, 0.85f, 0.3f),
+            new Color(1f, 0.6f, 0.25f),
+            new Color(1f, 0.4f, 0.35f),
+        };
         static readonly Color Gold = new Color(1f, 0.85f, 0.2f);
         static readonly Color Faded = new Color(1f, 1f, 1f, 0.75f);
 
-        GUIStyle text, title, centered, bubble, tagStyle, button;
+        GUIStyle text, small, title, centered, bubble, tagStyle, button;
         float scale;
 
         // Textos guardados y la "llave" con la que se armaron.
         readonly string[] numbers = new string[1000];
         string topLine, coinsLine;
         int topKey = int.MinValue, coinsKey = int.MinValue;
-        readonly string[] cardLines = new string[5];
-        int cardKey = int.MinValue;
+
+        // Ficha del producto: cada valor de la llave en su propio campo.
+        readonly string[] cardLines = new string[7];
         ProductData cardData;
-        readonly StringBuilder sb = new StringBuilder(256);
+        int cardPrice = int.MinValue, cardSold, cardShelves, cardCrates, cardYesterday, cardBand;
+
+        // Noche: resumen, filas del pedido, totales y botón.
+        readonly StringBuilder sb = new StringBuilder(512);
+        string summaryText, summaryTitle;
+        DayStats summaryStats;
+        int summaryDay = int.MinValue;
+        string[] rowLines;
+        int[] rowKeys;
+        string totalLine, afterLine, confirmLine;
+        int totalKey = int.MinValue, totalCoinsKey = int.MinValue, confirmDay = int.MinValue;
 
         void Awake() => useGUILayout = false; // No usamos GUILayout: se salta el pase de Layout.
 
@@ -47,6 +68,9 @@ namespace TiendaMedieval
         {
             var shop = ShopManager.Instance;
             if (shop == null || cam == null || interactor == null) return;
+            bool night = shop.Phase == DayPhase.Summary;
+            // Fuera de la noche no hay botones: solo hace falta pintar (OnGUI se llama por cada evento).
+            if (!night && Event.current.type != EventType.Repaint) return;
             CreateStyles();
 
             scale = Screen.height / ReferenceHeight;
@@ -54,7 +78,7 @@ namespace TiendaMedieval
             float width = Screen.width / scale;
             float height = ReferenceHeight;
 
-            if (shop.Phase == DayPhase.Summary)
+            if (night)
             {
                 DrawTopBar(shop);
                 DrawNight(shop, width, height);
@@ -121,28 +145,41 @@ namespace TiendaMedieval
             shop.Stats.soldByProduct.TryGetValue(data, out int soldToday);
             int onShelves = shop.CountOnShelves(data);
             int inCrates = shop.CountInCrates(data);
-            int key = ((price * 1000 + soldToday) * 100 + onShelves) * 100 + inCrates;
-            if (data != cardData || key != cardKey)
+            int band = Band(price / (float)data.marketValue);
+            int yesterday = -1; // -1 = no hay día anterior
+            var last = shop.LastDay;
+            if (last != null) last.soldByProduct.TryGetValue(data, out yesterday);
+            if (data != cardData || price != cardPrice || soldToday != cardSold || onShelves != cardShelves
+                || inCrates != cardCrates || yesterday != cardYesterday || band != cardBand)
             {
                 cardData = data;
-                cardKey = key;
+                cardPrice = price;
+                cardSold = soldToday;
+                cardShelves = onShelves;
+                cardCrates = inCrates;
+                cardYesterday = yesterday;
+                cardBand = band;
                 int percent = Mathf.RoundToInt((price / (float)data.marketValue - 1f) * 100f);
                 cardLines[0] = $"{data.displayName}  ({data.category})";
                 cardLines[1] = $"Costo: {data.cost}    Valor de mercado: {data.marketValue}";
                 cardLines[2] = $"Tu precio: {price}   ({(percent >= 0 ? "+" : "")}{percent}% vs mercado)";
-                cardLines[3] = $"Ganancia por venta: {price - data.cost}    Vendidos hoy: {soldToday}";
+                cardLines[3] = $"Ganancia por venta: {price - data.cost}";
                 cardLines[4] = $"En estantes: {onShelves}    En cajas: {inCrates}";
+                cardLines[5] = BandTexts[band];
+                cardLines[6] = $"Vendidos hoy: {soldToday}    Ayer: {(last == null ? "—" : yesterday.ToString())}";
             }
 
-            var rect = new Rect(width - 410f, 10f, 400f, 230f);
+            var rect = new Rect(width - 410f, 10f, 400f, 300f);
             GUI.Box(rect, GUIContent.none);
             float x = rect.x + 15f, y = rect.y + 10f, w = rect.width - 30f;
             Shadowed(new Rect(x, y, w, 32f), cardLines[0], title, Color.white);
-            Shadowed(new Rect(x, y + 40f, w, 28f), cardLines[1], text, Color.white);
-            Shadowed(new Rect(x, y + 72f, w, 28f), cardLines[2], text, RatioColor(price / (float)data.marketValue));
-            Shadowed(new Rect(x, y + 104f, w, 28f), cardLines[3], text, Color.white);
-            Shadowed(new Rect(x, y + 136f, w, 28f), cardLines[4], text, Color.white);
-            Shadowed(new Rect(x, y + 176f, w, 28f), "Rueda o Z/X: cambiar precio", text, Faded);
+            Shadowed(new Rect(x, y + 40f, w, 34f), cardLines[1], text, Color.white);
+            Shadowed(new Rect(x, y + 72f, w, 34f), cardLines[2], text, BandColors[band]);
+            Shadowed(new Rect(x, y + 104f, w, 34f), cardLines[5], text, BandColors[band]);
+            Shadowed(new Rect(x, y + 136f, w, 34f), cardLines[3], text, Color.white);
+            Shadowed(new Rect(x, y + 168f, w, 34f), cardLines[4], text, Color.white);
+            Shadowed(new Rect(x, y + 200f, w, 34f), cardLines[6], text, Color.white);
+            Shadowed(new Rect(x, y + 248f, w, 34f), "Rueda o Z/X: cambiar precio", text, Faded);
         }
 
         void DrawPriceTags(ShopManager shop)
@@ -160,7 +197,7 @@ namespace TiendaMedieval
 
                 int price = shop.GetPrice(product.data);
                 Shadowed(new Rect(gui.x - 40f, gui.y - 14f, 80f, 28f), Number(price), tagStyle,
-                    RatioColor(price / (float)product.data.marketValue));
+                    BandColors[Band(price / (float)product.data.marketValue)]);
             }
         }
 
@@ -186,12 +223,91 @@ namespace TiendaMedieval
         void DrawNight(ShopManager shop, float width, float height)
         {
             var stats = shop.LastDay ?? shop.Stats;
-            float top = height / 2f - 300f;
+            const float boxHeight = 700f;
+            float top = height / 2f - boxHeight / 2f;
 
-            // --- Resumen ---
-            var left = new Rect(width / 2f - 620f, top, 580f, 600f);
+            // --- Resumen (el texto se rehace solo si cambia el resumen o el día) ---
+            var left = new Rect(width / 2f - 620f, top, 580f, boxHeight);
             GUI.Box(left, GUIContent.none);
             GUI.Box(left, GUIContent.none);
+            if (summaryText == null || !ReferenceEquals(stats, summaryStats) || shop.Day != summaryDay)
+            {
+                summaryStats = stats;
+                summaryDay = shop.Day;
+                BuildSummary(stats);
+                summaryText = sb.ToString();
+                summaryTitle = "Fin del día " + shop.Day;
+            }
+
+            float x = left.x + 25f, w = left.width - 50f;
+            Shadowed(new Rect(x, left.y + 20f, w, 40f), summaryTitle, title, new Color(1f, 0.85f, 0.4f));
+            Shadowed(new Rect(x, left.y + 70f, w, boxHeight - 80f), summaryText, small, Color.white);
+
+            // --- Pedido ---
+            var right = new Rect(width / 2f + 20f, top, 600f, boxHeight);
+            GUI.Box(right, GUIContent.none);
+            GUI.Box(right, GUIContent.none);
+            x = right.x + 25f;
+            w = right.width - 50f;
+            Shadowed(new Rect(x, right.y + 20f, w, 40f), "Pedido para mañana", title, new Color(1f, 0.85f, 0.4f));
+            Shadowed(new Rect(x, right.y + 58f, w, 34f), "Llega en la mañana a las cajas del almacén", text, Faded);
+
+            var catalog = shop.catalog;
+            if (rowLines == null || rowLines.Length != catalog.Length)
+            {
+                rowLines = new string[catalog.Length];
+                rowKeys = new int[catalog.Length];
+                for (int i = 0; i < rowKeys.Length; i++) rowKeys[i] = int.MinValue;
+            }
+
+            float rowY = right.y + 100f;
+            for (int i = 0; i < catalog.Length; i++)
+            {
+                var product = catalog[i];
+                int amount = shop.GetOrder(product);
+                int have = shop.CountTotal(product);
+                if (rowKeys[i] != have)
+                {
+                    rowKeys[i] = have;
+                    rowLines[i] = $"Costo {product.cost} · Tienes {have}";
+                }
+                Shadowed(new Rect(x, rowY - 4f, 300f, 40f), product.displayName, title, Color.white);
+                Shadowed(new Rect(x, rowY + 34f, 300f, 34f), rowLines[i], text, Faded);
+
+                GUI.enabled = amount > 0;
+                if (GUI.Button(new Rect(x + 310f, rowY + 8f, 50f, 46f), "-", button)) shop.ChangeOrder(product, -1);
+                GUI.enabled = true;
+                Shadowed(new Rect(x + 360f, rowY + 8f, 60f, 46f), Number(amount), centered, Color.white);
+                GUI.enabled = shop.CanAddToOrder(product);
+                if (GUI.Button(new Rect(x + 420f, rowY + 8f, 50f, 46f), "+", button)) shop.ChangeOrder(product, 1);
+                GUI.enabled = true;
+                Shadowed(new Rect(x + 475f, rowY + 8f, 80f, 46f), Number(amount * product.cost), centered, Gold);
+                rowY += 80f;
+            }
+
+            int total = shop.OrderTotal();
+            if (total != totalKey || shop.Coins != totalCoinsKey)
+            {
+                totalKey = total;
+                totalCoinsKey = shop.Coins;
+                totalLine = "Total del pedido: " + Number(total);
+                afterLine = "Monedas después del pedido: " + (shop.Coins - total);
+            }
+            Shadowed(new Rect(x, rowY + 6f, w, 40f), totalLine, title, Gold);
+            Shadowed(new Rect(x, rowY + 46f, w, 34f), afterLine, text, Color.white);
+
+            if (shop.Day != confirmDay)
+            {
+                confirmDay = shop.Day;
+                confirmLine = $"Confirmar y empezar el día {shop.Day + 1}  (Enter)";
+            }
+            if (GUI.Button(new Rect(x, right.yMax - 90f, w, 60f), confirmLine, button))
+                shop.ConfirmOrderAndStartNextDay();
+        }
+
+        /// <summary>Arma en sb el texto del resumen del día.</summary>
+        void BuildSummary(DayStats stats)
+        {
             sb.Clear();
             if (stats.soldOut) sb.AppendLine("¡Vendiste todo!");
             sb.Append("Ventas: ").Append(stats.sales).AppendLine();
@@ -206,49 +322,41 @@ namespace TiendaMedieval
             sb.Append("   Dudaron y se fueron (...): ").Append(stats.walkedAway).AppendLine();
             sb.Append("   Se quejaron del precio (!!): ").Append(stats.angry).AppendLine();
             sb.Append("   No encontraron lo que buscaban (X): ").Append(stats.noStock).AppendLine();
-            sb.AppendLine();
-            sb.Append("Vendidos: ");
-            if (stats.soldByProduct.Count == 0) sb.Append("nada");
-            foreach (var pair in stats.soldByProduct) sb.Append(pair.Key.displayName).Append(" x").Append(pair.Value).Append("   ");
 
-            float x = left.x + 25f, w = left.width - 50f;
-            Shadowed(new Rect(x, left.y + 20f, w, 40f), "Fin del día " + shop.Day, title, new Color(1f, 0.85f, 0.4f));
-            Shadowed(new Rect(x, left.y + 70f, w, 520f), sb.ToString(), text, Color.white);
-
-            // --- Pedido ---
-            var right = new Rect(width / 2f + 20f, top, 600f, 600f);
-            GUI.Box(right, GUIContent.none);
-            GUI.Box(right, GUIContent.none);
-            x = right.x + 25f;
-            w = right.width - 50f;
-            Shadowed(new Rect(x, right.y + 20f, w, 40f), "Pedido para mañana", title, new Color(1f, 0.85f, 0.4f));
-            Shadowed(new Rect(x, right.y + 58f, w, 28f), "Llega en la mañana a las cajas del almacén", text, Faded);
-
-            float rowY = right.y + 100f;
-            foreach (var product in shop.catalog)
+            if (stats.rejectedByProduct.Count > 0)
             {
-                int amount = shop.GetOrder(product);
-                int have = shop.CountInCrates(product) + shop.CountOnShelves(product);
-                Shadowed(new Rect(x, rowY, 300f, 30f), product.displayName, title, Color.white);
-                Shadowed(new Rect(x, rowY + 34f, 300f, 28f), $"Costo {product.cost} · Tienes {have}", text, Faded);
-
-                GUI.enabled = amount > 0;
-                if (GUI.Button(new Rect(x + 310f, rowY + 8f, 50f, 46f), "-", button)) shop.ChangeOrder(product, -1);
-                GUI.enabled = true;
-                Shadowed(new Rect(x + 360f, rowY + 8f, 60f, 46f), Number(amount), centered, Color.white);
-                GUI.enabled = shop.CanAddToOrder(product);
-                if (GUI.Button(new Rect(x + 420f, rowY + 8f, 50f, 46f), "+", button)) shop.ChangeOrder(product, 1);
-                GUI.enabled = true;
-                Shadowed(new Rect(x + 475f, rowY + 8f, 80f, 46f), Number(amount * product.cost), centered, Gold);
-                rowY += 80f;
+                sb.AppendLine().Append("No compraron por el precio: ");
+                bool first = true;
+                foreach (var pair in stats.rejectedByProduct)
+                {
+                    if (!first) sb.Append(", ");
+                    first = false;
+                    sb.Append(pair.Key.displayName).Append(" x").Append(pair.Value);
+                }
+                sb.AppendLine();
+            }
+            if (stats.noStockByType.Count > 0)
+            {
+                sb.AppendLine().Append("Buscaron y no había: ");
+                bool first = true;
+                foreach (var pair in stats.noStockByType)
+                {
+                    if (!first) sb.Append(", ");
+                    first = false;
+                    sb.Append(pair.Key.displayName).Append(" x").Append(pair.Value);
+                }
+                sb.AppendLine();
             }
 
-            int total = shop.OrderTotal();
-            Shadowed(new Rect(x, rowY + 10f, w, 30f), $"Total del pedido: {total}", title, Gold);
-            Shadowed(new Rect(x, rowY + 46f, w, 30f), $"Monedas después del pedido: {shop.Coins - total}", text, Color.white);
-
-            if (GUI.Button(new Rect(x, right.yMax - 90f, w, 60f), $"Confirmar y empezar el día {shop.Day + 1}  (Enter)", button))
-                shop.ConfirmOrderAndStartNextDay();
+            sb.AppendLine().Append("Vendidos: ");
+            if (stats.soldByProduct.Count == 0) sb.Append("nada");
+            bool firstSold = true;
+            foreach (var pair in stats.soldByProduct)
+            {
+                if (!firstSold) sb.Append(", ");
+                firstSold = false;
+                sb.Append(pair.Key.displayName).Append(" x").Append(pair.Value);
+            }
         }
 
         // ---------- Utilidades ----------
@@ -259,11 +367,13 @@ namespace TiendaMedieval
             return numbers[value] ??= value.ToString();
         }
 
-        static Color RatioColor(float ratio)
+        /// <summary>Banda de precio 0..3 según precio / valor de mercado.</summary>
+        static int Band(float ratio)
         {
-            if (ratio <= Customer.FairLimit) return Fair;
-            if (ratio <= Customer.DoubtLimit) return Doubt;
-            return Abuse;
+            if (ratio <= Customer.MinFairLimit) return 0;
+            if (ratio <= Customer.MaxFairLimit) return 1;
+            if (ratio <= Customer.MaxFairLimit + Customer.DoubtMargin) return 2;
+            return 3;
         }
 
         bool ToGui(Vector3 world, out Vector2 gui)
@@ -287,6 +397,7 @@ namespace TiendaMedieval
         {
             if (text != null) return;
             text = new GUIStyle(GUI.skin.label) { fontSize = 22, wordWrap = true };
+            small = new GUIStyle(text) { fontSize = 20 };
             title = new GUIStyle(text) { fontSize = 28, fontStyle = FontStyle.Bold };
             centered = new GUIStyle(text) { fontSize = 26, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             bubble = new GUIStyle(centered) { fontSize = 40 };
